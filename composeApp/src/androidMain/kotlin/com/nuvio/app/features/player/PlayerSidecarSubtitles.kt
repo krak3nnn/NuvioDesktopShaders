@@ -37,6 +37,7 @@ internal class SidecarSubtitleController(
     private val scope: CoroutineScope,
     private val getPlayer: () -> Player?,
     private val getSubtitleDelayMs: () -> Int = { 0 },
+    private val getAudioDelayUs: () -> Long = { 0L },
     private val presentCues: (List<Cue>) -> List<Cue> = { it },
 ) {
     private var sidecarSubtitleJob: Job? = null
@@ -192,7 +193,8 @@ internal class SidecarSubtitleController(
         if (cues.isEmpty() || activeSidecarSubtitleKey == null) return
         val player = getPlayer() ?: return
         val delayUs = getSubtitleDelayMs().toLong() * 1_000L
-        val positionUs = (player.currentPosition.coerceAtLeast(0L) * 1_000L - delayUs).coerceAtLeast(0L)
+        val positionUs = (player.currentPosition.coerceAtLeast(0L) * 1_000L + getAudioDelayUs() - delayUs)
+            .coerceAtLeast(0L)
         // Null means "the active cue set did not change": nothing to allocate, nothing to post.
         val active = activeSidecarCuesOrNull(cues, positionUs) ?: return
         val currentKey = activeSidecarSubtitleKey ?: return
@@ -354,7 +356,7 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
     for (mime in candidates) {
         val parsed = parseSidecarTimedCuesWithMime(cleaned, mime)
         if (parsed.isNotEmpty()) {
-            val fixed = PlayerSubtitleRtlFix.fixTimedCues(parsed, isBuiltInSubtitle = false)
+            val fixed = PlayerSubtitleRtlFix.fixTimedCues(parsed)
             val normalized = if (mime == MimeTypes.TEXT_VTT) normalizeTimedCuePositions(fixed) else fixed
             return SidecarParseResult(
                 normalized,
@@ -371,7 +373,7 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
         parseSidecarTimedCuesLenient(cleaned, sourceUrl)
     }
     if (lenient.isNotEmpty()) {
-        val fixed = PlayerSubtitleRtlFix.fixTimedCues(lenient, isBuiltInSubtitle = false)
+        val fixed = PlayerSubtitleRtlFix.fixTimedCues(lenient)
         val normalized = if (sniffedMime == MimeTypes.TEXT_VTT) normalizeTimedCuePositions(fixed) else fixed
         return SidecarParseResult(
             normalized,
